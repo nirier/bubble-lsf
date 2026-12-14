@@ -87,6 +87,9 @@ type model struct {
 	filterQuery     string
 	filters         []hostPredicate
 	filtering       bool
+	filterRow       int
+	filterFields    []filterField
+	savedFields     [2][]string
 	hostScroll      int
 	hostColumns     []string
 	jobs            []job
@@ -114,12 +117,12 @@ func newModel(ctx context.Context) *model {
 	v.SoftWrap = true
 	m := &model{ctx: ctx, width: 80, height: 24, table: t, viewport: v}
 	m.filterInput = textinput.New()
-	m.filterInput.Prompt = "过滤: "
+	m.filterInput.Prompt = "搜索      "
 	m.filterInput.Placeholder = "cpu>=16 mem>=32G osrel:7 ssd=1"
 	m.filterInput.CharLimit = 1024
 	m.filterInput.SetVirtualCursor(true)
 	m.jobInput = textinput.New()
-	m.jobInput.Prompt = "过滤: "
+	m.jobInput.Prompt = "搜索      "
 	m.jobInput.Placeholder = "status=RUN queue:normal host:compute"
 	m.jobInput.CharLimit = 1024
 	m.jobInput.SetVirtualCursor(true)
@@ -224,8 +227,14 @@ func (m *model) resize() {
 		m.hostScroll = min(m.hostScroll, max(0, tableWidth-width))
 	}
 	m.table.SetHeight(max(2, height-1))
-	m.filterInput.SetWidth(max(10, width-7))
-	m.jobInput.SetWidth(max(10, width-7))
+	m.filterInput.SetWidth(max(10, width-14))
+	m.jobInput.SetWidth(max(10, width-14))
+	for _, field := range m.filterFields {
+		if field.prefix == "" {
+			continue
+		}
+		field.input.SetWidth(max(10, m.width-20))
+	}
 	m.resourceInput.SetWidth(max(10, width-4))
 	for i := range m.inputs {
 		m.inputs[i].SetWidth(max(10, width-17))
@@ -309,60 +318,6 @@ func (m *model) rebuildHosts(selected string) {
 	m.status = m.listStatus()
 }
 
-func (m *model) updateFilter(msg tea.Msg) tea.Cmd {
-	input := m.activeFilterInput()
-	if key, ok := msg.(tea.KeyPressMsg); ok {
-		switch key.String() {
-		case "tab", "up", "down":
-			m.completeKey(key.String(), input, false)
-			return nil
-		case "esc":
-			query := m.filterQuery
-			if m.pane == jobsPane {
-				query = m.jobQuery
-			}
-			input.SetValue(query)
-			input.Blur()
-			m.filtering = false
-			m.status = m.listStatus()
-			return nil
-		case "enter":
-			if m.pane == jobsPane {
-				predicates, err := compileJobFilter(input.Value())
-				if err != nil {
-					m.status = err.Error()
-					return nil
-				}
-				selected := m.selectedID()
-				m.jobFilters, m.jobQuery = predicates, input.Value()
-				input.Blur()
-				m.filtering = false
-				if !m.loading {
-					m.rebuildJobs(selected)
-				}
-				return nil
-			}
-			predicates, err := compileHostFilter(m.filterInput.Value(), m.filterHosts()...)
-			if err != nil {
-				m.status = err.Error()
-				return nil
-			}
-			selected := m.selectedID()
-			m.filters, m.filterQuery = predicates, m.filterInput.Value()
-			m.filterInput.Blur()
-			m.filtering = false
-			if !m.loading {
-				m.rebuildHosts(selected)
-			}
-			return nil
-		}
-	}
-	var cmd tea.Cmd
-	*input, cmd = input.Update(msg)
-	m.completionIndex = 0
-	return cmd
-}
-
 func (m *model) sshJobDir(id string) tea.Cmd {
 	if err := validateJobID(id); err != nil {
 		m.status = err.Error()
@@ -436,8 +391,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.loading = false
 		if msg.err != nil && (m.pane != hostsPane || len(msg.hosts) == 0) {
-			m.filtering = false
-			m.activeFilterInput().Blur()
+			m.cancelFilter()
 			m.failed = true
 			m.status = "查询失败；Esc 返回，r 重试"
 			m.screen = detailScreen
@@ -591,9 +545,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case browseScreen:
 			if key == "/" {
-				m.filtering, m.completionIndex = true, 0
-				m.status = "Tab 补全 · ↑/↓ 候选 · Enter 应用 · Esc 取消"
-				return m, m.activeFilterInput().Focus()
+				return m, m.openFilter()
 			}
 			if m.pane == hostsPane || m.pane == jobsPane {
 				switch key {
@@ -829,7 +781,14 @@ func (m *model) View() tea.View {
 			}
 		}
 		help = "↑/↓ 选择 · Enter 详情 · Tab 切换 · r 刷新 · q 退出"
-		body = m.activeFilterInput().View() + "\n" + body
+		query := m.filterQuery
+		if m.pane == jobsPane {
+			query = m.jobQuery
+		}
+		if query == "" {
+			query = "/ 打开过滤表单"
+		}
+		body = ansi.Truncate("过滤: "+safeText(query), m.width-4, "…") + "\n" + body
 		if m.pane == hostsPane {
 			help = "/ 过滤 · R 资源 · ? 说明 · ←/→ 滚动 · Enter 详情\nj/k 上下 · s SSH · n 提交 · o/c 开放/关闭 · Tab 切换 · r 刷新 · q 退出"
 		} else {
@@ -837,7 +796,7 @@ func (m *model) View() tea.View {
 		}
 		if m.filtering {
 			body = m.filterEditorView()
-			help = "Tab 补全 · ↑/↓ 选择候选 · Enter 应用 · Esc 取消\n清空后 Enter 显示全部；R 可按 LSF 原生资源筛选"
+			help = "Tab / Shift+Tab 切换 · Enter 应用 · Esc 取消 · Ctrl+R 清空\n搜索行 ↑/↓ 选择候选 · Ctrl+Space 补全 · 各行同时满足"
 		}
 	case resourceScreen:
 		body = m.resourceEditorView()

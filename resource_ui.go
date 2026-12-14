@@ -183,20 +183,11 @@ func (m *model) suggestionView(input textinput.Model, native bool) string {
 		}
 		lines = append(lines, line)
 	}
-	lines = append(lines, fmt.Sprintf("候选 %d/%d · Tab 插入 · ↑/↓ 选择", selected+1, len(items)))
-	return strings.Join(lines, "\n")
-}
-
-func (m *model) filterEditorView() string {
-	input := m.activeFilterInput()
-	text := input.View() + "\n" + m.suggestionView(*input, false) + "\n\n" + m.table.View()
-	lines := strings.Split(text, "\n")
-	if len(lines) > m.height-9 {
-		lines = lines[:m.height-9]
+	key := "Tab"
+	if !native {
+		key = "Ctrl+Space"
 	}
-	for i := range lines {
-		lines[i] = ansi.Cut(lines[i], 0, m.width-4)
-	}
+	lines = append(lines, fmt.Sprintf("候选 %d/%d · "+key+" 插入 · ↑/↓ 选择", selected+1, len(items)))
 	return strings.Join(lines, "\n")
 }
 
@@ -287,6 +278,7 @@ func (m *model) showSelectedJobHosts() tea.Cmd {
 		m.pane = hostsPane
 		m.resourceQueries[hostsPane] = "select[" + strings.Join(conditions, " || ") + "]"
 		m.filterQuery, m.filters = "", nil
+		m.savedFields[hostsPane] = nil
 		m.filterInput.SetValue("")
 		m.table.SetRows(nil)
 		m.selected = ""

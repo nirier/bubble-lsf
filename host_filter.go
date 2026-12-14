@@ -11,7 +11,7 @@ import (
 
 type hostPredicate func(host) bool
 
-var filterTerm = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_./-]*)(>=|<=|!=|=|>|<|:)(.+)$`)
+var filterTerm = regexp.MustCompile(`^([a-zA-Z_][a-zA-Z0-9_./-]*)(>=|<=|!=|=|>|<|:|~)(.+)$`)
 var memoryValue = regexp.MustCompile(`(?i)^([0-9]+(?:\.[0-9]+)?)([kmgtpe]?)(?:i?b)?$`)
 
 func memoryBytes(value string) (float64, bool) {
@@ -124,31 +124,43 @@ func compileHostFilter(query string, hosts ...host) ([]hostPredicate, error) {
 	for _, term := range terms {
 		match := filterTerm.FindStringSubmatch(term)
 		if match == nil {
-			if strings.ContainsAny(term, ":=<>!") {
+			if strings.ContainsAny(term, ":=<>!~") {
 				return nil, fmt.Errorf("无效过滤条件 %q", term)
 			}
 			predicates = append(predicates, func(h host) bool {
-				text := []string{h.name, h.status, h.cpu, h.memory, h.osrel, strings.Join(h.queues, ","), strings.Join(h.groups, ","), h.max, h.jobs, h.running, h.suspended, h.reserved}
-				for key, value := range h.attributes {
-					text = append(text, key, value)
+				for _, raw := range []string{h.name, h.status, h.cpu, h.memory, h.osrel, h.max, h.jobs, h.running, h.suspended, h.reserved} {
+					if fuzzyMatch(raw, term) {
+						return true
+					}
 				}
-				for key, value := range h.resources {
-					text = append(text, key, value)
+				for _, values := range [][]string{h.queues, h.groups} {
+					for _, raw := range values {
+						if fuzzyMatch(raw, term) {
+							return true
+						}
+					}
 				}
-				return strings.Contains(strings.ToLower(strings.Join(text, " ")), term)
+				for _, fields := range []map[string]string{h.attributes, h.resources} {
+					for key, value := range fields {
+						if fuzzyMatch(key, term) || fuzzyMatch(value, term) {
+							return true
+						}
+					}
+				}
+				return false
 			})
 			continue
 		}
 		field, op, value := match[1], match[2], match[3]
 		if _, ok := hostField(host{}, field); !ok && !known[field] {
-			return nil, fmt.Errorf("未知字段 %q；支持主机内置字段及已加载的自定义资源，Tab 查看候选", field)
+			return nil, fmt.Errorf("未知字段 %q；支持主机内置字段及已加载的自定义资源，Ctrl+Space 查看候选", field)
 		}
 		kind := kinds[field]
 		if source, name, ok := strings.Cut(field, "."); ok && (source == "resource" || source == "external" || source == "load" || source == "static") {
 			kind = kinds[name]
 		}
 		numeric := hostNumericField(field) || strings.EqualFold(kind, "Numeric") || strings.ContainsAny(op, "><")
-		if numeric && op != ":" {
+		if numeric && op != ":" && op != "~" {
 			parse := hostNumber
 			if hostMemoryField(field) {
 				parse = func(raw string) (float64, bool) { return memoryBytes(strings.TrimLeft(raw, "*")) }
@@ -180,13 +192,16 @@ func compileHostFilter(query string, hosts ...host) ([]hostPredicate, error) {
 				return false
 			})
 		} else {
-			if op != ":" && op != "=" && op != "!=" {
+			if op != "~" && op != ":" && op != "=" && op != "!=" {
 				return nil, fmt.Errorf("%s 支持 : 包含、= 等于、!= 不等于", field)
 			}
 			predicates = append(predicates, func(h host) bool {
 				raw, _ := hostField(h, field)
 				if raw == "" || raw == "-" {
 					return false
+				}
+				if op == "~" {
+					return fuzzyMatch(raw, value)
 				}
 				if op == ":" {
 					return strings.Contains(strings.ToLower(raw), value)

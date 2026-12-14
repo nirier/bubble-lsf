@@ -118,7 +118,7 @@ func TestAllHostAttributeSources(t *testing.T) {
 	press(m, '/')
 	m.filterInput.SetValue("gpu_te")
 	m.filterInput.CursorEnd()
-	press(m, tea.KeyTab)
+	m.Update(tea.KeyPressMsg{Code: tea.KeySpace, Mod: tea.ModCtrl})
 	if m.filterInput.Value() != "gpu_temp:" {
 		t.Fatalf("custom completion=%q", m.filterInput.Value())
 	}

@@ -16,7 +16,7 @@ type completion struct {
 }
 
 var completionValue = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_.-]*)\s*(?:==|!=|>=|<=|>|<|=|:)\s*(['"]?)([^\s'"&|()\[\]=<>!:]*)$`)
-var localCompletionValue = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_./-]*)\s*(?:!=|>=|<=|>|<|=|:)\s*(['"]?)([^\s'"=<>!:]*)$`)
+var localCompletionValue = regexp.MustCompile(`([A-Za-z_][A-Za-z0-9_./-]*)\s*(?:!=|>=|<=|>|<|=|:|~)\s*(['"]?)([^\s'"=<>!:]*)$`)
 
 func identifier(r rune) bool {
 	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '.' || r == '-'
@@ -72,7 +72,7 @@ func completeInput(input textinput.Model, native bool, descriptors []resourceDes
 			seen[value] = true
 			matches := strings.HasPrefix(value, fragment)
 			if !native {
-				matches = strings.HasPrefix(strings.ToLower(value), strings.ToLower(fragment))
+				matches = fuzzyMatch(value, strings.ToLower(fragment))
 			}
 			if matches {
 				if (native && stringResource) || quote != "" || (!native && strings.ContainsAny(value, " \t")) {
@@ -109,10 +109,10 @@ func completeInput(input textinput.Model, native bool, descriptors []resourceDes
 		}
 	} else {
 		for field, description := range fields {
-			if strings.HasPrefix(field, strings.ToLower(fragment)) {
+			if fuzzyMatch(field, strings.ToLower(fragment)) {
 				value := field
-				if end < len(runes) && strings.ContainsRune(":=<>!", runes[end]) {
-					value = strings.TrimRight(value, ":=<>!")
+				if end < len(runes) && strings.ContainsRune(":=<>!~", runes[end]) {
+					value = strings.TrimRight(value, ":=<>!~")
 				}
 				result = append(result, completion{value: value, description: description, start: start, end: end})
 			}
