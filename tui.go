@@ -74,6 +74,7 @@ type model struct {
 	failed          bool
 	table           table.Model
 	viewport        viewport.Model
+	search          detailSearch
 	title           string
 	detailTarget    string
 	status          string
@@ -115,6 +116,8 @@ func newModel(ctx context.Context) *model {
 	t.SetStyles(styles)
 	v := viewport.New(viewport.WithWidth(76), viewport.WithHeight(12))
 	v.SoftWrap = true
+	v.HighlightStyle = lipgloss.NewStyle().Reverse(true)
+	v.SelectedHighlightStyle = v.HighlightStyle.Bold(true)
 	m := &model{ctx: ctx, width: 80, height: 24, table: t, viewport: v}
 	m.filterInput = textinput.New()
 	m.filterInput.Prompt = "搜索      "
@@ -191,6 +194,9 @@ func (m *model) resize() {
 	m.table.SetWidth(width)
 	m.table.SetHeight(height)
 	m.viewport.SetWidth(width)
+	if m.search.editing {
+		m.search.input.SetWidth(max(1, m.width-8))
+	}
 	m.viewport.SetHeight(height)
 	var columns []table.Column
 	if m.pane == hostsPane {
@@ -243,6 +249,8 @@ func (m *model) resize() {
 
 func (m *model) showText(title, text string) {
 	m.title = title
+	m.search = detailSearch{}
+	m.viewport.ClearHighlights()
 	m.viewport.SetContent(safeText(text))
 	m.viewport.GotoTop()
 }
@@ -467,6 +475,14 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.refresh()
 	case tea.KeyPressMsg:
 		key := msg.String()
+		if m.screen == detailScreen && key != "ctrl+c" {
+			if m.search.editing {
+				return m, m.editSearch(msg)
+			}
+			if key == "q" {
+				key = "esc"
+			}
+		}
 		if m.screen == workingScreen {
 			return m, nil
 		}
@@ -512,6 +528,41 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, cmd
 			}
 		case detailScreen:
+			switch key {
+			case "/", "?", "shift+/":
+				if !m.loading {
+					m.search.input = textinput.New()
+					m.search.input.Prompt = "/"
+					if key != "/" {
+						m.search.input.Prompt = "?"
+					}
+					m.search.input.SetWidth(m.width - 8)
+					m.search.editing = true
+					return m, m.search.input.Focus()
+				}
+				return m, nil
+			case "n", "N", "shift+n":
+				m.nextMatch((key != "n") != m.search.backward)
+				return m, nil
+			case "g", "home", "<":
+				m.viewport.GotoTop()
+				return m, nil
+			case "G", "shift+g", "end", ">":
+				m.viewport.GotoBottom()
+				return m, nil
+			case "enter", "ctrl+e":
+				m.viewport.ScrollDown(1)
+				return m, nil
+			case "y", "ctrl+y":
+				m.viewport.ScrollUp(1)
+				return m, nil
+			case "ctrl+f", " ":
+				m.viewport.PageDown()
+				return m, nil
+			case "ctrl+b":
+				m.viewport.PageUp()
+				return m, nil
+			}
 			if key == "r" {
 				if m.detailTarget != "" {
 					return m, m.loadDetails(m.detailTarget)
@@ -655,6 +706,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.table, cmd = m.table.Update(msg)
 	case detailScreen, confirmScreen, resourceHelpScreen:
+		if m.screen == detailScreen && m.search.editing {
+			m.search.input, cmd = m.search.input.Update(msg)
+			return m, cmd
+		}
 		m.viewport, cmd = m.viewport.Update(msg)
 	case formScreen:
 		m.inputs[m.focus], cmd = m.inputs[m.focus].Update(msg)
@@ -815,9 +870,9 @@ func (m *model) View() tea.View {
 		help = "Tab / ↑↓ 切换字段 · Ctrl+S 预览确认 · Esc 取消\nArgs 最后一个字段按 Enter 也可预览；预览不会提交"
 	default:
 		body = accent.Render(m.title) + "\n" + m.viewport.View()
-		help = "↑/↓ / PgUp / PgDn 滚动 · r 刷新 · Esc 返回 · q 退出"
+		help = "/? 搜索 · n/N 跳转 · g/G 首尾 · f/b 翻页 · r 刷新 · q/Esc 返回"
 		if m.pane == jobsPane && m.detailTarget != "" && m.screen == detailScreen {
-			help = "↑/↓ 滚动 · s 进入源目录 · e 查看输出 · r 重新读取 · Esc 返回 · q 退出"
+			help = "/? 搜索 · n/N 跳转 · g/G 首尾 · s 源目录 · e 输出 · r 刷新 · q 返回"
 		}
 		if m.screen == confirmScreen {
 			help = "y 执行一次 · n / Esc 取消 · ↑/↓ 滚动预览"
@@ -828,6 +883,10 @@ func (m *model) View() tea.View {
 	body = lipgloss.NewStyle().Height(max(3, m.height-10)).Render(body)
 	status := strings.ReplaceAll(safeText(m.status), "\n", " ")
 	status = ansi.Truncate(status, m.width-4, "…")
+	if m.screen == detailScreen && m.search.editing {
+		status = m.search.input.View()
+		help = "Enter 搜索 · Esc 取消"
+	}
 	content := accent.Render("BUBBLE LSF") + "\n" + tabs + "\n\n" + body + "\n" + status + "\n" + help
 	v := tea.NewView(lipgloss.NewStyle().Padding(1, 2).Render(content))
 	v.AltScreen = true

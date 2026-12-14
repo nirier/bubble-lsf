@@ -362,3 +362,50 @@ func TestPartialHostListRemainsUsable(t *testing.T) {
 		t.Fatal("optional information failure hid the host list or diagnostic")
 	}
 }
+
+func TestDetailPager(t *testing.T) {
+	for _, p := range []pane{hostsPane, jobsPane} {
+		m := loadedModel(t)
+		m.pane = p
+		m.loadDetails("123")
+		gap := strings.Repeat("line\n", 30)
+		m.Update(detailMsg{request: m.request, text: gap + strings.Repeat("x", m.viewport.Width()*2) + "qse1\n" + gap + "qse2\n" + gap})
+		search := func(key rune) {
+			press(m, key)
+			for _, r := range "qse[12]" {
+				m.Update(tea.KeyPressMsg{Code: r, Text: string(r)})
+			}
+			press(m, tea.KeyEnter)
+		}
+		check := func(want string) {
+			t.Helper()
+			if !strings.Contains(m.viewport.View(), want) {
+				t.Fatalf("pane %d wanted %s, got %s %q", p, want, m.status, m.viewport.View())
+			}
+		}
+		search('/')
+		check("qse1")
+		press(m, 'n')
+		check("qse2")
+		press(m, 'N')
+		check("qse1")
+		press(m, 'G')
+		search('?')
+		check("qse2")
+		press(m, 'n')
+		check("qse1")
+		press(m, 'g')
+		if !m.viewport.AtTop() {
+			t.Fatal("expected top")
+		}
+		press(m, '/')
+		press(m, tea.KeyEsc)
+		if m.screen != detailScreen || m.search.editing {
+			t.Fatal("cancel search")
+		}
+		press(m, 'q')
+		if m.screen != browseScreen {
+			t.Fatal("return to list")
+		}
+	}
+}
