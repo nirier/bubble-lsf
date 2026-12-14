@@ -72,6 +72,14 @@ Jobs 使用 `bjobs -a` 查询当前用户的作业，包含 LSF 仍保留的近�
 
 主机的 `S/U` 列分别显示系统挂起 / 用户挂起的作业数。`c` 调用 `badmin hclose`，表示关闭主机接收新作业，**不是关闭机器电源**；`o` 调用 `badmin hopen`。两者执行前均显示目标和命令供确认。
 
+## 保存和复用查询
+
+在 Hosts 或 Jobs 列表按 `Ctrl+S`，输入名称后按 `Enter`，即可保存已应用的 `/` 过滤表单和 `R` 资源条件。两个列表分别保存，同一列表内重名会提示换名。
+
+左侧栏显示当前列表的已保存查询。按 `b` 进入，用 `↑/↓` 或 `j/k` 选择，按 `Enter` 应用，按 `Esc` 返回。复用后可修改条件，再按 `Ctrl+S` 另存为新查询。
+
+查询保存在用户配置目录的 `bubble-lsf/queries.json`，Linux 默认路径为 `~/.config/bubble-lsf/queries.json`，支持 `XDG_CONFIG_HOME`。
+
 ## 主机信息与过滤
 
 Hosts 保留 `CPU`（`ncpus`）、`MEMORY`（`maxmem`）、`OSREL`、`QUEUES`、状态和作业列，随后显示全部已采集的属性和自定义资源列。按 `←` / `→` 横向滚动，`Enter` 查看完整字段快照及原始命令详情。`j` 向下、`k` 向上移动记录。

@@ -62,6 +62,7 @@ type jobDirMsg struct {
 }
 
 type model struct {
+	queries         queryLibrary
 	ctx             context.Context
 	cancelQuery     context.CancelFunc
 	request         int
@@ -134,6 +135,7 @@ func newModel(ctx context.Context) *model {
 	m.resourceInput.Placeholder = "select[type==any && ncpus>=16]"
 	m.resourceInput.CharLimit = 4096
 	m.resourceInput.SetVirtualCursor(true)
+	m.queries.loadErr = m.queries.load()
 	m.resources = builtinResources()
 	m.resize()
 	return m
@@ -486,6 +488,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.screen == workingScreen {
 			return m, nil
 		}
+		if m.screen == browseScreen && (m.queries.naming || m.queries.focused) && key != "ctrl+c" {
+			return m, m.updateQueries(msg)
+		}
 		if m.screen == browseScreen && m.filtering && key != "ctrl+c" {
 			return m, m.updateFilter(msg)
 		}
@@ -595,6 +600,19 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, m.runOnce(spec, "执行中，请勿重复提交")
 			}
 		case browseScreen:
+			if key == "ctrl+s" {
+				return m, m.startNaming()
+			}
+			if key == "b" {
+				if m.queries.loadErr != nil {
+					m.status = m.queries.loadErr.Error()
+				} else if len(m.queries.items[m.pane]) > 0 {
+					m.queries.focused = true
+				} else {
+					m.status = "暂无查询 · Ctrl+S 另存为"
+				}
+				return m, nil
+			}
 			if key == "/" {
 				return m, m.openFilter()
 			}
@@ -605,7 +623,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					if key == "left" {
 						step = -step
 					}
-					m.hostScroll = max(0, min(m.hostScroll+step, m.table.Width()-(m.width-4)))
+					m.hostScroll = max(0, min(m.hostScroll+step, m.table.Width()-m.listWidth()))
 					return m, nil
 				}
 			}
@@ -701,6 +719,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	var cmd tea.Cmd
 	switch m.screen {
 	case browseScreen:
+		if m.queries.naming || m.queries.focused {
+			return m, m.updateQueries(msg)
+		}
 		if m.filtering {
 			return m, m.updateFilter(msg)
 		}
@@ -816,7 +837,7 @@ func (m *model) View() tea.View {
 		body = m.table.View()
 		lines := strings.Split(body, "\n")
 		for i := range lines {
-			lines[i] = ansi.Cut(lines[i], m.hostScroll, m.hostScroll+m.width-4)
+			lines[i] = ansi.Cut(lines[i], m.hostScroll, m.hostScroll+m.listWidth())
 		}
 		body = strings.Join(lines, "\n")
 		if len(m.table.Rows()) == 0 {
@@ -843,13 +864,24 @@ func (m *model) View() tea.View {
 		if query == "" {
 			query = "/ 打开过滤表单"
 		}
-		body = ansi.Truncate("过滤: "+safeText(query), m.width-4, "…") + "\n" + body
+		body = ansi.Truncate("过滤: "+safeText(query), m.listWidth(), "…") + "\n" + body
 		if m.pane == hostsPane {
 			help = "/ 过滤 · R 资源 · ? 说明 · ←/→ 滚动 · Enter 详情\nj/k 上下 · s SSH · n 提交 · o/c 开放/关闭 · Tab 切换 · r 刷新 · q 退出"
 		} else {
 			help = "/ 过滤 · R 资源 · h 执行主机 · s 源目录 · e 输出\nx/u/v 终止/挂起/恢复 · j/k 上下 · Tab 切换 · r 刷新 · q 退出"
 		}
-		if m.filtering {
+		if m.queries.naming {
+			body = m.queries.name.View() + "\n" + body
+			help = "Enter 保存 · Esc 取消"
+		} else if !m.filtering {
+			tabs += "   Ctrl+S 另存为"
+			if len(m.queries.items[m.pane]) > 0 {
+				body = lipgloss.JoinHorizontal(lipgloss.Top, m.querySidebar(), body)
+			}
+			if m.queries.focused {
+				help = "↑/↓ 选择查询 · Enter 应用 · Esc 返回"
+			}
+		} else {
 			body = m.filterEditorView()
 			help = "Tab / Shift+Tab 切换 · Enter 应用 · Esc 取消 · Ctrl+R 清空\n搜索行 ↑/↓ 选择候选 · Ctrl+Space 补全 · 各行同时满足"
 		}

@@ -129,36 +129,9 @@ func (m *model) updateFilter(msg tea.Msg) tea.Cmd {
 			m.cancelFilter()
 			return nil
 		case "enter":
-			query := m.formQuery()
-			selected := m.selectedID()
-			if m.pane == jobsPane {
-				predicates, err := compileJobFilter(query)
-				if err != nil {
-					m.status = err.Error()
-					return nil
-				}
-				m.jobFilters, m.jobQuery = predicates, query
-				if !m.loading {
-					m.rebuildJobs(selected)
-				}
-			} else {
-				predicates, err := compileHostFilter(query, m.filterHosts()...)
-				if err != nil {
-					m.status = err.Error()
-					return nil
-				}
-				m.filters, m.filterQuery = predicates, query
-				if !m.loading {
-					m.rebuildHosts(selected)
-				}
+			if err := m.applyFilter(); err != nil {
+				m.status = err.Error()
 			}
-			saved := make([]string, len(m.filterFields))
-			for i, f := range m.filterFields {
-				saved[i] = f.input.Value()
-			}
-			m.savedFields[m.pane] = saved
-			input.Blur()
-			m.filtering = false
 			return nil
 		}
 	}
@@ -166,6 +139,38 @@ func (m *model) updateFilter(msg tea.Msg) tea.Cmd {
 	*input, cmd = input.Update(msg)
 	m.completionIndex = 0
 	return cmd
+}
+
+func (m *model) applyFilter() error {
+	query := m.formQuery()
+	selected := m.selectedID()
+	if m.pane == jobsPane {
+		predicates, err := compileJobFilter(query)
+		if err != nil {
+			return err
+		}
+		m.jobFilters, m.jobQuery = predicates, query
+		if !m.loading {
+			m.rebuildJobs(selected)
+		}
+	} else {
+		predicates, err := compileHostFilter(query, m.filterHosts()...)
+		if err != nil {
+			return err
+		}
+		m.filters, m.filterQuery = predicates, query
+		if !m.loading {
+			m.rebuildHosts(selected)
+		}
+	}
+	saved := make([]string, len(m.filterFields))
+	for i, f := range m.filterFields {
+		saved[i] = f.input.Value()
+	}
+	m.savedFields[m.pane] = saved
+	m.filterFields[m.filterRow].input.Blur()
+	m.filtering = false
+	return nil
 }
 
 func (m *model) filterPreview() string {
