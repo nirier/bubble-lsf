@@ -27,27 +27,21 @@ func jobField(j job, field string) (string, bool) {
 	return "", false
 }
 
-func compileJobFilter(query string) ([]jobPredicate, error) {
-	terms, err := splitFilterTerms(strings.ToLower(query))
-	if err != nil {
-		return nil, err
-	}
-	var result []jobPredicate
-	for _, term := range terms {
+func compileJobFilter(query string) (jobPredicate, error) {
+	return compileExpression(query, func(term string) (func(job) bool, error) {
 		match := filterTerm.FindStringSubmatch(term)
 		if match == nil {
 			if strings.ContainsAny(term, ":=<>!~") {
 				return nil, fmt.Errorf("无效过滤条件 %q", term)
 			}
-			result = append(result, func(j job) bool {
+			return func(j job) bool {
 				for _, raw := range []string{j.id, j.user, j.status, j.queue, j.host, j.name, j.submitted} {
 					if fuzzyMatch(raw, term) {
 						return true
 					}
 				}
 				return false
-			})
-			continue
+			}, nil
 		}
 		field, op, value := match[1], match[2], match[3]
 		if _, ok := jobField(job{}, field); !ok {
@@ -56,7 +50,7 @@ func compileJobFilter(query string) ([]jobPredicate, error) {
 		if op != "~" && op != ":" && op != "=" && op != "!=" {
 			return nil, fmt.Errorf("Jobs 字段支持 ~ 模糊、: 包含、= 等于、!= 不等于")
 		}
-		result = append(result, func(j job) bool {
+		return func(j job) bool {
 			raw, _ := jobField(j, field)
 			if op == "~" {
 				return fuzzyMatch(raw, value)
@@ -72,16 +66,8 @@ func compileJobFilter(query string) ([]jobPredicate, error) {
 				}
 			}
 			return equal == (op == "=")
-		})
-	}
-	return result, nil
+		}, nil
+	})
 }
 
-func matchesJob(j job, filters []jobPredicate) bool {
-	for _, filter := range filters {
-		if !filter(j) {
-			return false
-		}
-	}
-	return true
-}
+func matchesJob(j job, filters jobPredicate) bool { return filters == nil || filters(j) }

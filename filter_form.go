@@ -60,7 +60,7 @@ func (m *model) openFilter() tea.Cmd {
 	} else {
 		add("status~", "状态    ", "RUN")
 	}
-	m.status = "文本按字符顺序模糊匹配 · 搜索行也支持字段表达式"
+	m.status = "搜索行支持 AND / OR / NOT 和括号 · queue=a OR queue=b"
 	return m.activeFilterInput().Focus()
 }
 
@@ -89,6 +89,9 @@ func (m *model) formQuery() string {
 			value = f.prefix + `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(value) + `"`
 		}
 		terms = append(terms, value)
+	}
+	if len(terms) > 1 && strings.TrimSpace(m.filterFields[0].input.Value()) != "" {
+		terms[0] = "(" + terms[0] + ")"
 	}
 	return strings.Join(terms, " ")
 }

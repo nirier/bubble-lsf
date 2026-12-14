@@ -75,7 +75,7 @@ func completeInput(input textinput.Model, native bool, descriptors []resourceDes
 				matches = fuzzyMatch(value, strings.ToLower(fragment))
 			}
 			if matches {
-				if (native && stringResource) || quote != "" || (!native && strings.ContainsAny(value, " \t")) {
+				if (native && stringResource) || quote != "" || (!native && strings.ContainsAny(value, " \t()&|!")) {
 					if quote == "" {
 						quote = "'"
 					}

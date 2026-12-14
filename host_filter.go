@@ -105,11 +105,7 @@ func hostNumber(value string) (float64, bool) {
 	return n, err == nil && !math.IsNaN(n) && !math.IsInf(n, 0)
 }
 
-func compileHostFilter(query string, hosts ...host) ([]hostPredicate, error) {
-	terms, err := splitFilterTerms(strings.ToLower(query))
-	if err != nil {
-		return nil, err
-	}
+func compileHostFilter(query string, hosts ...host) (hostPredicate, error) {
 	kinds := make(map[string]string)
 	for _, h := range hosts {
 		for key, kind := range h.resourceKinds {
@@ -120,14 +116,13 @@ func compileHostFilter(query string, hosts ...host) ([]hostPredicate, error) {
 	for _, field := range hostFields(hosts) {
 		known[field] = true
 	}
-	var predicates []hostPredicate
-	for _, term := range terms {
+	return compileExpression(query, func(term string) (func(host) bool, error) {
 		match := filterTerm.FindStringSubmatch(term)
 		if match == nil {
 			if strings.ContainsAny(term, ":=<>!~") {
 				return nil, fmt.Errorf("无效过滤条件 %q", term)
 			}
-			predicates = append(predicates, func(h host) bool {
+			return func(h host) bool {
 				for _, raw := range []string{h.name, h.status, h.cpu, h.memory, h.osrel, h.max, h.jobs, h.running, h.suspended, h.reserved} {
 					if fuzzyMatch(raw, term) {
 						return true
@@ -148,8 +143,7 @@ func compileHostFilter(query string, hosts ...host) ([]hostPredicate, error) {
 					}
 				}
 				return false
-			})
-			continue
+			}, nil
 		}
 		field, op, value := match[1], match[2], match[3]
 		if _, ok := hostField(host{}, field); !ok && !known[field] {
@@ -169,7 +163,7 @@ func compileHostFilter(query string, hosts ...host) ([]hostPredicate, error) {
 			if !ok || (hostNumericField(field) && want < 0) {
 				return nil, fmt.Errorf("%s 需要有效数值；内存示例 memory>=64G，利用率 ut>=80%%", field)
 			}
-			predicates = append(predicates, func(h host) bool {
+			return func(h host) bool {
 				raw, _ := hostField(h, field)
 				got, valid := parse(raw)
 				if !valid {
@@ -190,12 +184,12 @@ func compileHostFilter(query string, hosts ...host) ([]hostPredicate, error) {
 					return got < want
 				}
 				return false
-			})
+			}, nil
 		} else {
 			if op != "~" && op != ":" && op != "=" && op != "!=" {
 				return nil, fmt.Errorf("%s 支持 : 包含、= 等于、!= 不等于", field)
 			}
-			predicates = append(predicates, func(h host) bool {
+			return func(h host) bool {
 				raw, _ := hostField(h, field)
 				if raw == "" || raw == "-" {
 					return false
@@ -218,10 +212,9 @@ func compileHostFilter(query string, hosts ...host) ([]hostPredicate, error) {
 					equal = equal || strings.EqualFold(member, value)
 				}
 				return equal == (op == "=")
-			})
+			}, nil
 		}
-	}
-	return predicates, nil
+	})
 }
 
 func splitFilterTerms(query string) ([]string, error) {
@@ -261,11 +254,4 @@ func splitFilterTerms(query string) ([]string, error) {
 	return terms, nil
 }
 
-func matchesHost(h host, predicates []hostPredicate) bool {
-	for _, predicate := range predicates {
-		if !predicate(h) {
-			return false
-		}
-	}
-	return true
-}
+func matchesHost(h host, predicates hostPredicate) bool { return predicates == nil || predicates(h) }

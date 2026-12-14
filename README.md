@@ -89,6 +89,12 @@ Hosts 保留 `CPU`（`ncpus`）、`MEMORY`（`maxmem`）、`OSREL`、`QUEUES`、
 
 按 `/` 打开 Hosts 或 Jobs 过滤表单。输入时预览匹配数量和前 3 条结果，`Enter` 应用，`Esc` 放弃修改，`Ctrl+R` 后按 `Enter` 清除本页过滤。最少 CPU 和最小内存按下限比较。
 
+Hosts 和 Jobs 的搜索行都支持逻辑运算，优先级从高到低为 `NOT`（`!`）、`AND`（`&&` 或空格）、`OR`（`||`）。关键字不区分大小写，可用括号分组。搜索行整体与其他已填写的表单字段按 AND 组合。搜索字面量关键字或含括号、逻辑符号的值时请加引号，如 `name="train(a)"`。
+
+- `queue=a OR queue=b` 匹配属于任一队列的主机或作业。
+- `queue=a AND queue=b` 匹配同时属于两个队列的主机。
+- `(queue=a OR queue=b) AND NOT status=PEND` 排除这两个队列中的等待作业。
+
 文本字段和搜索行的普通关键词支持 fzf 风格的模糊匹配，忽略大小写，字符按顺序出现即可。例如在主机栏输入 `cpt01` 可匹配 `compute-01`。结果保留列表顺序。搜索行也支持 `host~cpt01` 模糊匹配、`host:compute` 连续包含和 `host=compute-01` 精确匹配。多个条件以空格分隔，按 AND 匹配，例如：
 
 ```text

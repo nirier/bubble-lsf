@@ -86,7 +86,7 @@ type model struct {
 	hostWarning     string
 	filterInput     textinput.Model
 	filterQuery     string
-	filters         []hostPredicate
+	filters         hostPredicate
 	filtering       bool
 	filterRow       int
 	filterFields    []filterField
@@ -96,7 +96,7 @@ type model struct {
 	jobs            []job
 	jobInput        textinput.Model
 	jobQuery        string
-	jobFilters      []jobPredicate
+	jobFilters      jobPredicate
 	resourceInput   textinput.Model
 	resourceQueries [2]string
 	resources       []resourceDescriptor
